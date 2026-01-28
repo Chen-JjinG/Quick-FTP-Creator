@@ -1,0 +1,40 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-electron
+release
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Build outputs
+out
+build
+release
+
+# Icons (backup files that shouldn't be in git)
+public/favicon_old.ico
+public/favicon_rounded.png
+dist/9swdd-fm513-001.ico
+dist/favicon.ico
+dist/favicon.png
+dist/favicon_old.ico
+dist/favicon_rounded.ico
+dist/favicon_rounded.png

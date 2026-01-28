@@ -1,0 +1,61 @@
+{
+  "name": "quick-ftp",
+  "version": "1.0.0",
+  "main": "dist-electron/main.js",
+  "description": "A quick local FTP server with fluid glass style.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build && electron-builder --win --x64",
+    "preview": "vite preview"
+  },
+  "build": {
+    "appId": "com.quickftp.app",
+    "productName": "QuickFTP",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist",
+      "dist-electron"
+    ],
+    "win": {
+      "icon": "public/9swdd-fm513-001.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "QuickFTP"
+    }
+  },
+  "dependencies": {
+    "ftp-srv": "^4.6.2",
+    "i18next": "^23.7.16",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-i18next": "^14.0.0",
+    "lucide-react": "^0.303.0",
+    "framer-motion": "^10.16.16",
+    "clsx": "^2.1.0",
+    "tailwind-merge": "^2.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.2.43",
+    "@types/react-dom": "^18.2.17",
+    "@vitejs/plugin-react": "^4.2.1",
+    "electron": "^28.1.0",
+    "electron-builder": "^24.9.1",
+    "typescript": "^5.3.3",
+    "vite": "^5.0.10",
+    "vite-plugin-electron": "^0.15.4",
+    "vite-plugin-electron-renderer": "^0.14.5",
+    "autoprefixer": "^10.4.16",
+    "postcss": "^8.4.32",
+    "tailwindcss": "^3.4.0"
+  }
+}
