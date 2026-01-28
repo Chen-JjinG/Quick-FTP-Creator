@@ -209,6 +209,10 @@ ipcMain.handle('stop-ftp', async () => {
   return { success: false, error: 'Server not running' }
 })
 
+ipcMain.handle('get-local-ip', async () => {
+  return getLocalIp()
+})
+
 ipcMain.handle('select-directory', async () => {
   const result = await dialog.showOpenDialog(win!, {
     properties: ['openDirectory']
@@ -253,10 +257,39 @@ ipcMain.on('window-quit', async () => {
 })
 
 ipcMain.on('resize-window', (_event, size) => {
+  console.log('Main process received resize-window:', size)
+  if (!win) return
+  
+  // 强制解除所有可能的尺寸限制
+  win.setResizable(true)
+  win.setMinimumSize(200, 200)
+  win.setMaximumSize(5000, 5000)
+  
   if (size === 'large') {
-    win?.setSize(420, 720, true)
+    win.setSize(420, 720, false)
   } else {
-    win?.setSize(380, 650, true)
+    win.setSize(380, 650, false)
   }
-  win?.center()
+  
+  win.setResizable(false)
+  // 延迟一丁点时间再居中，确保尺寸已经应用
+  setTimeout(() => {
+    win?.center()
+  }, 50)
+})
+
+ipcMain.on('resize-window-custom', (_event, { width, height }) => {
+  console.log('Main process received resize-window-custom:', width, height)
+  if (!win || !width || !height) return
+  
+  win.setResizable(true)
+  win.setMinimumSize(200, 200)
+  win.setMaximumSize(5000, 5000)
+  
+  win.setSize(width, height, false)
+  win.setResizable(false)
+  
+  setTimeout(() => {
+    win?.center()
+  }, 50)
 })

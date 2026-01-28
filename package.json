@@ -1,6 +1,7 @@
 {
   "name": "quick-ftp",
   "version": "1.0.0",
+  "author": "CHENJ",
   "main": "dist-electron/main.js",
   "description": "A quick local FTP server with fluid glass style.",
   "scripts": {

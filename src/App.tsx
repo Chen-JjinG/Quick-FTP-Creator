@@ -13,8 +13,7 @@ import {
   Check,
   Settings,
   Zap,
-  Monitor,
-  Maximize2
+  RotateCcw
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { clsx, type ClassValue } from 'clsx'
@@ -48,8 +47,11 @@ function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [opacity, setOpacity] = useState(85)
   const [perfMode, setPerfMode] = useState(false)
-  const [windowSize, setWindowSize] = useState('default')
+  const [customWidth, setCustomWidth] = useState(400)
+  const [customHeight, setCustomHeight] = useState(600)
   const [showExitModal, setShowExitModal] = useState(false)
+  const [mousePos, setMousePos] = useState({ x: 0, y: 0 })
+  const [reflectionOpacity, setReflectionOpacity] = useState(0)
   const [exitPreference, setExitPreference] = useState<'hide' | 'quit' | null>(() => {
     return (localStorage.getItem('exitPreference') as 'hide' | 'quit') || null
   })
@@ -59,14 +61,36 @@ function App() {
 
   // Persistence for config
   useEffect(() => {
-    const saved = localStorage.getItem('ftpConfig')
-    if (saved) {
-      try {
-        setConfig(JSON.parse(saved))
-      } catch (e) {
-        console.error('Failed to parse saved config', e)
+    const initApp = async () => {
+      // Get local IP for default host if no saved config
+      let localIp = '127.0.0.1'
+      if (window.ipcRenderer) {
+        try {
+          localIp = await window.ipcRenderer.invoke('get-local-ip')
+        } catch (e) {
+          console.error('Failed to get local IP', e)
+        }
+      }
+
+      const saved = localStorage.getItem('ftpConfig')
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved)
+          // If the saved host is 127.0.0.1 or empty, try to use the fresh local IP
+          if (!parsed.host || parsed.host === '127.0.0.1' || parsed.host === '0.0.0.0') {
+            parsed.host = localIp
+          }
+          setConfig(parsed)
+        } catch (e) {
+          console.error('Failed to parse saved config', e)
+          setConfig(prev => ({ ...prev, host: localIp }))
+        }
+      } else {
+        setConfig(prev => ({ ...prev, host: localIp }))
       }
     }
+
+    initApp()
   }, [])
 
   useEffect(() => {
@@ -133,10 +157,19 @@ function App() {
     setPerfMode(!perfMode)
   }
 
-  const handleWindowSize = (size: string) => {
-    setWindowSize(size)
+  const handleCustomResize = () => {
+    console.log('Renderer sending resize-window-custom:', customWidth, customHeight)
     if (window.ipcRenderer) {
-      window.ipcRenderer.send('resize-window', size)
+      window.ipcRenderer.send('resize-window-custom', { width: customWidth, height: customHeight })
+    }
+  }
+
+  const handleResetSize = () => {
+    console.log('Renderer sending resize-window: default')
+    setCustomWidth(380)
+    setCustomHeight(650)
+    if (window.ipcRenderer) {
+      window.ipcRenderer.send('resize-window', 'default')
     }
   }
 
@@ -158,29 +191,43 @@ function App() {
     }
     setError(null)
     if (!window.ipcRenderer) return
-    const result = await window.ipcRenderer.invoke('start-ftp', config)
-    if (result.success) {
-      setIsRunning(true)
-      addLog(`Server started on ftp://${config.host === '0.0.0.0' ? '127.0.0.1' : config.host}:${config.port}`)
-    } else {
-      setError(t('start_failed', { error: result.error }))
+    try {
+      const result = await window.ipcRenderer.invoke('start-ftp', config)
+      if (result.success) {
+        setIsRunning(true)
+        addLog(t('server_started', { host: config.host === '0.0.0.0' ? '127.0.0.1' : config.host, port: config.port }))
+      } else {
+        setError(t('start_failed', { error: result.error }))
+      }
+    } catch (e: any) {
+      setError(t('start_failed', { error: e.message }))
     }
   }
 
   const handleStop = async () => {
     if (!window.ipcRenderer) return
-    const result = await window.ipcRenderer.invoke('stop-ftp')
-    if (result.success) {
-      setIsRunning(false)
-      addLog('Server stopped')
+    try {
+      const result = await window.ipcRenderer.invoke('stop-ftp')
+      if (result.success) {
+        setIsRunning(false)
+        addLog(t('server_stopped'))
+      } else {
+        setError(t('stop_failed', { error: result.error }))
+      }
+    } catch (e: any) {
+      setError(t('stop_failed', { error: e.message }))
     }
   }
 
   const handleSelectDir = async () => {
     if (!window.ipcRenderer) return
-    const path = await window.ipcRenderer.invoke('select-directory')
-    if (path) {
-      setConfig(prev => ({ ...prev, root: path }))
+    try {
+      const path = await window.ipcRenderer.invoke('select-directory')
+      if (path) {
+        setConfig(prev => ({ ...prev, root: path }))
+      }
+    } catch (e) {
+      console.error('Failed to select directory', e)
     }
   }
 
@@ -188,8 +235,28 @@ function App() {
     i18n.changeLanguage(i18n.language === 'zh' ? 'en' : 'zh')
   }
 
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (perfMode) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const x = e.clientX - rect.left
+    const y = e.clientY - rect.top
+    setMousePos({ x, y })
+
+    // Increase opacity when mouse is near edges
+    const edgeThreshold = 100
+    const isNearEdge = 
+      x < edgeThreshold || 
+      x > rect.width - edgeThreshold || 
+      y < edgeThreshold || 
+      y > rect.height - edgeThreshold
+    
+    setReflectionOpacity(isNearEdge ? 1 : 0)
+  }
+
   return (
     <div 
+      onMouseMove={handleMouseMove}
+      onMouseLeave={() => setReflectionOpacity(0)}
       className="relative w-full h-screen text-white select-none overflow-hidden font-sans"
       style={{ 
         background: `rgba(8, 8, 8, ${opacity / 100})`,
@@ -197,51 +264,58 @@ function App() {
       }}
     >
       {/* iOS 26 Liquid Glass Background */}
-      <div className="absolute inset-0 z-0">
+      <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
         {!perfMode && (
           <>
-            <motion.div 
-              animate={{ 
-                x: [0, 80, -60, 0],
-                y: [0, -100, 70, 0],
-                scale: [1, 1.4, 0.7, 1],
-                rotate: [0, 90, 180, 360],
-              }}
-              transition={{ duration: 25, repeat: Infinity, ease: "linear" }}
-              className="absolute -top-[15%] -left-[15%] w-[600px] h-[600px] rounded-full bg-blue-500/20 liquid-orb" 
+            {/* Fine Edge Reflection - Follows mouse exactly on the border */}
+            <div 
+              className="glass-border-reflection"
+              style={{ 
+                '--x': `${mousePos.x}px`,
+                '--y': `${mousePos.y}px`,
+                opacity: reflectionOpacity 
+              } as any}
             />
-            <motion.div 
-              animate={{ 
-                x: [0, -100, 80, 0],
-                y: [0, 120, -90, 0],
-                scale: [1, 0.8, 1.3, 1],
-                rotate: [360, 180, 90, 0],
-              }}
-              transition={{ duration: 30, repeat: Infinity, ease: "linear" }}
-              className="absolute -bottom-[15%] -right-[15%] w-[550px] h-[550px] rounded-full bg-indigo-600/15 liquid-orb" 
-            />
-            <motion.div 
-              animate={{ 
-                scale: [1, 1.6, 1],
-                opacity: [0.15, 0.35, 0.15],
-                x: [-50, 50, -50],
-              }}
-              transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }}
-              className="absolute top-1/3 left-1/4 w-[450px] h-[450px] rounded-full bg-cyan-400/10 liquid-orb" 
-            />
-            <motion.div 
-              animate={{ 
-                scale: [1, 1.4, 1],
-                opacity: [0.1, 0.25, 0.1],
-                y: [-30, 30, -30],
-              }}
-              transition={{ duration: 18, repeat: Infinity, ease: "easeInOut", delay: 2 }}
-              className="absolute bottom-1/3 right-1/4 w-[400px] h-[400px] rounded-full bg-fuchsia-500/10 liquid-orb" 
-            />
+
+            {/* Colorful Parallax Depth Orbs */}
+            <div className="absolute inset-0 overflow-hidden opacity-30">
+              <motion.div 
+                animate={{ 
+                  x: (mousePos.x / 1000 - 0.5) * -60,
+                  y: (mousePos.y / 1000 - 0.5) * -60,
+                }}
+                transition={{ type: "spring", damping: 40, stiffness: 120 }}
+                className="absolute top-[5%] left-[5%] w-[500px] h-[500px] rounded-full bg-purple-600/10 liquid-orb" 
+              />
+              <motion.div 
+                animate={{ 
+                  x: (mousePos.x / 1000 - 0.5) * 80,
+                  y: (mousePos.y / 1000 - 0.5) * 80,
+                }}
+                transition={{ type: "spring", damping: 50, stiffness: 100 }}
+                className="absolute bottom-[10%] right-[5%] w-[450px] h-[450px] rounded-full bg-orange-500/10 liquid-orb" 
+              />
+              <motion.div 
+                animate={{ 
+                  x: (mousePos.x / 1000 - 0.5) * -30,
+                  y: (mousePos.y / 1000 - 0.5) * -30,
+                }}
+                transition={{ type: "spring", damping: 30, stiffness: 150 }}
+                className="absolute top-[30%] left-[30%] w-[400px] h-[400px] rounded-full bg-indigo-900/20 liquid-orb" 
+              />
+              <motion.div 
+                animate={{ 
+                  x: (mousePos.x / 1000 - 0.5) * 40,
+                  y: (mousePos.y / 1000 - 0.5) * 40,
+                }}
+                transition={{ type: "spring", damping: 45, stiffness: 130 }}
+                className="absolute bottom-[20%] left-[10%] w-[350px] h-[350px] rounded-full bg-purple-900/15 liquid-orb" 
+              />
+            </div>
           </>
         )}
         {/* Film Grain/Noise Overlay */}
-        <div className="absolute inset-0 opacity-[0.04] pointer-events-none" style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E")` }}></div>
+        <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E")` }}></div>
       </div>
 
       <div className="relative z-10 w-full h-full flex flex-col px-6 pt-4 pb-8 backdrop-blur-[1px]">
@@ -270,13 +344,13 @@ function App() {
             </div>
             <div className="flex flex-col">
               <span className="text-[11px] font-black tracking-[0.25em] opacity-90 uppercase leading-none">Quick FTP</span>
-              <span className="text-[8px] font-black tracking-widest opacity-20 uppercase mt-1">V2.0 Liquid</span>
+              <span className="text-[8px] font-black tracking-widest opacity-20 uppercase mt-1">DESIGN BY CHENJ</span>
             </div>
           </div>
           <div className="flex items-center gap-4 no-drag">
             <motion.button 
-              whileHover={{ scale: 1.1, rotate: 90 }}
-              whileTap={{ scale: 0.9 }}
+              whileHover={perfMode ? {} : { scale: 1.1, rotate: 90 }}
+              whileTap={perfMode ? {} : { scale: 0.9 }}
               onClick={() => setShowSettings(true)}
               className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center backdrop-blur-xl border border-white/10 hover:bg-white/10 transition-colors"
             >
@@ -284,16 +358,16 @@ function App() {
             </motion.button>
             <div className="flex items-center gap-1">
               <motion.button 
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
+                whileHover={perfMode ? {} : { scale: 1.1 }}
+                whileTap={perfMode ? {} : { scale: 0.9 }}
                 onClick={() => window.ipcRenderer?.send('window-min')}
                 className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center backdrop-blur-xl border border-white/10 hover:bg-white/10 transition-colors"
               >
                 <Minus className="w-4 h-4 text-white/60" />
               </motion.button>
               <motion.button 
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
+                whileHover={perfMode ? {} : { scale: 1.1 }}
+                whileTap={perfMode ? {} : { scale: 0.9 }}
                 onClick={() => window.ipcRenderer?.send('window-close')}
                 className="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center backdrop-blur-xl border border-red-500/20 hover:bg-red-500/20 transition-colors"
               >
@@ -322,8 +396,8 @@ function App() {
                 <div className="flex items-center justify-between w-full">
                   <h3 className="text-sm font-black tracking-[0.2em] uppercase opacity-40">{t('close_title')}</h3>
                   <motion.button 
-                    whileHover={{ scale: 1.1, rotate: 90 }}
-                    whileTap={{ scale: 0.9 }}
+                    whileHover={perfMode ? {} : { scale: 1.1, rotate: 90 }}
+                    whileTap={perfMode ? {} : { scale: 0.9 }}
                     onClick={() => setShowExitModal(false)}
                     className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center hover:bg-white/10 transition-colors"
                   >
@@ -339,16 +413,16 @@ function App() {
 
                 <div className="flex flex-col gap-3">
                   <motion.button 
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
+                    whileHover={perfMode ? {} : { scale: 1.02 }}
+                    whileTap={perfMode ? {} : { scale: 0.98 }}
                     onClick={() => confirmExit('hide')}
                     className="w-full py-5 rounded-2xl bg-white text-black font-black text-[12px] uppercase tracking-[0.2em] shadow-lg"
                   >
                     {t('run_background')}
                   </motion.button>
                   <motion.button 
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
+                    whileHover={perfMode ? {} : { scale: 1.02 }}
+                    whileTap={perfMode ? {} : { scale: 0.98 }}
                     onClick={() => confirmExit('quit')}
                     className="w-full py-5 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 text-white font-black text-[12px] uppercase tracking-[0.2em] transition-colors"
                   >
@@ -366,7 +440,7 @@ function App() {
                   )}>
                     {dontRemind && <Check className="w-3.5 h-3.5 text-black stroke-[4px]" />}
                   </div>
-                  <span className="text-[10px] font-black uppercase tracking-widest opacity-40 group-hover:opacity-60 transition-opacity">不再提醒</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest opacity-40 group-hover:opacity-60 transition-opacity">{t('dont_remind')}</span>
                 </div>
               </motion.div>
             </motion.div>
@@ -380,13 +454,13 @@ function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 z-50 flex items-center justify-center p-6 bg-black/40 backdrop-blur-md"
+              className="absolute inset-0 z-50 flex items-center justify-center p-6 bg-black/80 backdrop-blur-xl"
             >
               <motion.div 
                 initial={{ scale: 0.9, y: 20 }}
                 animate={{ scale: 1, y: 0 }}
                 exit={{ scale: 0.9, y: 20 }}
-                className="w-full max-w-[320px] liquid-glass rounded-[32px] p-6 flex flex-col gap-6"
+                className="w-full max-w-[320px] liquid-glass rounded-[32px] p-6 flex flex-col gap-6 bg-zinc-900/90 border border-white/10 shadow-2xl"
               >
                 <div className="flex items-center justify-between">
                   <h3 className="text-lg font-black tracking-tight uppercase">{t('settings')}</h3>
@@ -399,17 +473,18 @@ function App() {
                 </div>
 
                 {/* Opacity */}
-                <div className="flex flex-col gap-3">
+                <div className={cn("flex flex-col gap-3 transition-opacity", perfMode && "opacity-40 pointer-events-none")}>
                   <div className="flex items-center justify-between px-1">
-                    <span className="text-[10px] font-black uppercase tracking-widest opacity-40">Opacity</span>
-                    <span className="text-[10px] font-black opacity-80">{opacity}%</span>
+                    <span className="text-[10px] font-black uppercase tracking-widest opacity-40">{t('opacity')}</span>
+                    <span className="text-[10px] font-black opacity-80">{perfMode ? 100 : opacity}%</span>
                   </div>
                   <input 
                     type="range" 
                     min="20" 
                     max="100" 
-                    value={opacity} 
+                    value={perfMode ? 100 : opacity} 
                     onChange={handleOpacityChange}
+                    disabled={perfMode}
                     className="w-full h-1.5 bg-white/10 rounded-full appearance-none cursor-pointer accent-white"
                   />
                 </div>
@@ -421,7 +496,7 @@ function App() {
                 >
                   <div className="flex items-center gap-3">
                     <Zap className={cn("w-4 h-4", perfMode ? "text-yellow-400" : "opacity-40")} />
-                    <span className="text-[11px] font-black uppercase tracking-wider">Performance Mode</span>
+                    <span className="text-[11px] font-black uppercase tracking-wider">{t('performance_mode')}</span>
                   </div>
                   <div className={cn(
                     "w-10 h-5 rounded-full p-1 transition-colors",
@@ -429,6 +504,7 @@ function App() {
                   )}>
                     <motion.div 
                       animate={{ x: perfMode ? 20 : 0 }}
+                      transition={perfMode ? { duration: 0 } : {}}
                       className="w-3 h-3 rounded-full bg-white shadow-sm"
                     />
                   </div>
@@ -436,47 +512,78 @@ function App() {
 
                 {/* Window Size */}
                 <div className="flex flex-col gap-3">
-                  <span className="text-[10px] font-black uppercase tracking-widest opacity-40 px-1">Resolution</span>
-                  <div className="grid grid-cols-2 gap-2">
-                    {[
-                      { id: 'default', label: 'Compact', icon: Monitor },
-                      { id: 'large', label: 'Comfort', icon: Maximize2 }
-                    ].map((item) => (
-                      <button
-                        key={item.id}
-                        onClick={() => handleWindowSize(item.id)}
-                        className={cn(
-                          "flex items-center gap-2 p-3 rounded-xl border transition-all text-[10px] font-black uppercase tracking-wider",
-                          windowSize === item.id 
-                            ? "bg-white text-black border-white" 
-                            : "bg-white/5 border-white/10 opacity-60 hover:opacity-100"
-                        )}
-                      >
-                        <item.icon className="w-3.5 h-3.5" />
-                        {item.label}
-                      </button>
-                    ))}
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[10px] font-black uppercase tracking-widest opacity-40">{t('resolution')}</span>
+                    <button 
+                      onClick={handleResetSize}
+                      className="flex items-center gap-1.5 text-[9px] font-black uppercase tracking-widest opacity-30 hover:opacity-100 transition-opacity group"
+                    >
+                      <RotateCcw className="w-3 h-3 group-active:rotate-[-180deg] transition-transform duration-500" />
+                      {t('reset')}
+                    </button>
+                  </div>
+                  
+                  {/* Custom Size Inputs */}
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 flex items-center bg-white/5 border border-white/5 rounded-xl px-3 py-2 focus-within:border-white/20 transition-colors">
+                      <span className="text-[9px] font-black opacity-30 uppercase mr-2">W</span>
+                      <input 
+                        type="number" 
+                        value={customWidth}
+                        onChange={(e) => setCustomWidth(parseInt(e.target.value) || 0)}
+                        className="bg-transparent w-full text-[11px] font-black outline-none"
+                      />
+                    </div>
+                    <div className="flex-1 flex items-center bg-white/5 border border-white/5 rounded-xl px-3 py-2 focus-within:border-white/20 transition-colors">
+                      <span className="text-[9px] font-black opacity-30 uppercase mr-2">H</span>
+                      <input 
+                        type="number" 
+                        value={customHeight}
+                        onChange={(e) => setCustomHeight(parseInt(e.target.value) || 0)}
+                        className="bg-transparent w-full text-[11px] font-black outline-none"
+                      />
+                    </div>
+                    <button 
+                      onClick={handleCustomResize}
+                      className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center hover:bg-white/20 transition-colors"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
 
-                {/* Reset Exit Preference */}
-                {(exitPreference || dontRemind) && (
-                  <button 
-                    onClick={() => {
-                      setExitPreference(null)
-                      setDontRemind(false)
-                    }}
-                    className="w-full py-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 font-black text-[10px] uppercase tracking-widest hover:bg-red-500/20 transition-colors"
-                  >
-                    Reset Exit Preference
-                  </button>
-                )}
+                {/* Exit Behavior Switch */}
+                <div 
+                  onClick={() => {
+                    const next = exitPreference === 'hide' ? 'quit' : 'hide'
+                    setExitPreference(next)
+                    setDontRemind(true)
+                  }}
+                  className="flex items-center justify-between p-4 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[11px] font-black uppercase tracking-wider">{t('minimize_to_tray')}</span>
+                    <span className="text-[8px] font-bold opacity-30 uppercase tracking-widest">{t('on_window_close')}</span>
+                  </div>
+                  <div className={cn(
+                    "w-10 h-5 rounded-full p-1 transition-colors",
+                    (exitPreference === 'hide' && dontRemind) ? "bg-white" : "bg-white/10"
+                  )}>
+                    <motion.div 
+                      animate={{ x: (exitPreference === 'hide' && dontRemind) ? 20 : 0 }}
+                      className={cn(
+                        "w-3 h-3 rounded-full shadow-sm",
+                        (exitPreference === 'hide' && dontRemind) ? "bg-black" : "bg-white"
+                      )}
+                    />
+                  </div>
+                </div>
 
                 <button 
                   onClick={() => setShowSettings(false)}
                   className="mt-2 w-full py-4 rounded-2xl bg-white text-black font-black text-[11px] uppercase tracking-widest hover:scale-[1.02] active:scale-[0.98] transition-all"
                 >
-                  Done
+                  {t('done')}
                 </button>
               </motion.div>
             </motion.div>
@@ -566,13 +673,18 @@ function App() {
 
                 <div className="mt-auto pt-4 relative bg-transparent">
                   <motion.button 
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.97 }}
+                    whileHover={perfMode ? {} : { scale: 1.02, y: -2 }}
+                    whileTap={perfMode ? {} : { scale: 0.97 }}
                     onClick={handleStart}
-                    className="w-full py-6 rounded-[32px] shimmer-btn text-black font-black text-[13px] uppercase tracking-[0.3em] transition-all flex items-center justify-center gap-4 border-none relative z-10 overflow-hidden"
+                    className="w-full py-6 rounded-[32px] shimmer-btn text-black font-black text-[13px] uppercase tracking-[0.3em] transition-all flex items-center justify-center gap-4 border-none relative z-10 overflow-hidden group"
                   >
-                    <Play className="w-5 h-5 fill-current" />
-                    {t('start_server')}
+                    <div className="relative z-10 flex items-center justify-center gap-4">
+                      <Play className="w-5 h-5 fill-current" />
+                      {t('start_server')}
+                    </div>
+                    {!perfMode && (
+                      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/40 to-transparent -translate-x-full group-hover:animate-[shimmer_2s_infinite] pointer-events-none" />
+                    )}
                   </motion.button>
                 </div>
               </motion.div>

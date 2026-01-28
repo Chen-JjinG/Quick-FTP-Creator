@@ -30,7 +30,20 @@ const resources = {
       "exit_app": "Exit Application",
       "show_app": "Show Window",
       "quit": "Quit",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "server_started": "Server started on ftp://{{host}}:{{port}}",
+      "server_stopped": "Server stopped",
+      "stop_failed": "Failed to stop server: {{error}}",
+      "opacity": "Opacity",
+      "performance_mode": "Performance Mode",
+      "resolution": "Resolution",
+      "reset": "Reset",
+      "minimize_to_tray": "Minimize to Tray",
+      "on_window_close": "On Window Close",
+      "done": "Done",
+      "dont_remind": "Don't remind me",
+      "server_logs": "Server Logs",
+      "start_server": "Start Server"
     }
   },
   zh: {
@@ -61,7 +74,20 @@ const resources = {
       "exit_app": "直接退出",
       "show_app": "显示窗口",
       "quit": "退出程序",
-      "cancel": "取消"
+      "cancel": "取消",
+      "server_started": "服务已在 ftp://{{host}}:{{port}} 启动",
+      "server_stopped": "服务已停止",
+      "stop_failed": "停止服务失败: {{error}}",
+      "opacity": "不透明度",
+      "performance_mode": "性能模式",
+      "resolution": "分辨率",
+      "reset": "重置",
+      "minimize_to_tray": "关闭时隐藏到托盘",
+      "on_window_close": "关闭窗口时",
+      "done": "完成",
+      "dont_remind": "不再提醒",
+      "server_logs": "运行日志",
+      "start_server": "启动服务"
     }
   }
 };
